@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Accessibility Test Page - Inclusive Web Assistant</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      line-height: 1.6;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 0 20px;
+      color: #334155;
+      background-color: #f8fafc;
+    }
+    header {
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 20px;
+      margin-bottom: 30px;
+    }
+    h1 {
+      color: #0f172a;
+      font-size: 2.5rem;
+      margin-bottom: 8px;
+    }
+    .tagline {
+      color: #64748b;
+      font-size: 1.1rem;
+    }
+    section {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 24px;
+    }
+    h2 {
+      color: #1e293b;
+      margin-top: 0;
+      border-left: 4px solid #4d7c5b;
+      padding-left: 12px;
+    }
+    p {
+      margin-bottom: 16px;
+    }
+    .form-group {
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: #475569;
+    }
+    input[type="text"], input[type="email"], select, textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 1rem;
+      box-sizing: border-box;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid #4d7c5b;
+      border-color: transparent;
+    }
+    button[type="submit"] {
+      background-color: #4d7c5b;
+      color: white;
+      padding: 12px 24px;
+      border: none;
+      border-radius: 6px;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 1rem;
+    }
+    button[type="submit"]:hover {
+      background-color: #3d6349;
+    }
+    .highlight-box {
+      background-color: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 16px;
+      border-radius: 8px;
+      margin: 16px 0;
+    }
+    .highlight-title {
+      font-weight: bold;
+      color: #065f46;
+      margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Inclusive Web Assistant Test Page</h1>
+    <p class="tagline">Use this page to test the visual, voice, and reading accessibility tools of your extension companion.</p>
+  </header>
+
+  <main>
+    
+    <section>
+      <h2>Understanding Financial Terms: What is EMI?</h2>
+      <p>An <strong>Equated Monthly Installment (EMI)</strong> is a fixed payment amount made by a borrower to a lender at a specified date each calendar month. EMIs are applied to both interest and principal each month, so that over a specified number of years, the loan is paid off in full.</p>
+      
+      <div class="highlight-box">
+        <div class="highlight-title">Key Elements of an EMI:</div>
+        <p>1. <strong>Principal Amount:</strong> The original loan amount borrowed from the bank or financial institution.</p>
+        <p>2. <strong>Interest Rate:</strong> The interest rate charged by the lender, which depends on the type of loan and the borrower's credit score.</p>
+        <p>3. <strong>Tenure:</strong> The duration or duration of time allowed to repay the loan in full.</p>
+      </div>
+
+      <p>For borrowers, the benefit of an EMI is that they know precisely how much money they will need to pay toward their loan each month, making budgeting easier.</p>
+    </section>
+
+    <section>
+      <h2>Apply for a Personal Loan Calculator</h2>
+      <p>Please fill out the form below to receive a customized estimation of your loan terms and EMI options.</p>
+      
+      <form id="loan-application-form">
+        <div class="form-group">
+          <label for="applicant-name">Full Name (Required)</label>
+          <input type="text" id="applicant-name" name="name" placeholder="E.g., Jane Doe" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="applicant-email">Email Address (Required)</label>
+          <input type="email" id="applicant-email" name="email" placeholder="E.g., jane.doe@example.com" required>
+        </div>
+        
+        <div class="form-group">
+          <label for="loan-amount">Desired Loan Amount (Required)</label>
+          <input type="text" id="loan-amount" name="amount" placeholder="E.g., $10,000" required>
+        </div>
+
+        <div class="form-group">
+          <label for="loan-purpose">Purpose of Loan</label>
+          <select id="loan-purpose" name="purpose">
+            <option value="education">Education Expenses</option>
+            <option value="medical">Medical Emergency</option>
+            <option value="home">Home Improvement</option>
+            <option value="other">Other Personal Needs</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="additional-notes">Additional Details (Optional)</label>
+          <textarea id="additional-notes" name="notes" rows="4" placeholder="Provide any other details you think are relevant..."></textarea>
+        </div>
+
+        <button type="submit">Submit Request</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Navigation and Actions Test</h2>
+      <p>Test the action target outlines by triggering the target highlights. This helps users with low vision or motor impairments see what is clickable.</p>
+      <p>Here are some sample buttons and links:</p>
+      <div style="display: flex; gap: 12px; margin-top: 12px;">
+        <a href="#loan-application-form" style="display: inline-block; padding: 8px 16px; background-color: #cbd5e1; color: #1e293b; text-decoration: none; border-radius: 6px; font-weight: 500;">Go to Application Form</a>
+        <button type="button" onclick="alert('Help center clicked')" style="padding: 8px 16px; background-color: #e2e8f0; color: #475569; border-radius: 6px; font-weight: 500;">Get Help</button>
+        <a href="https://www.google.com" target="_blank" style="padding: 8px 16px; color: #2563eb; text-decoration: underline; font-weight: 500;">Go to Google</a>
+      </div>
+    </section>
+
+  </main>
+
+  <footer style="margin-top: 40px; text-align: center; font-size: 0.9rem; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 20px;">
+    <p>© 2026 Inclusive Web Assistant Project. Built with care for Web Accessibility.</p>
+  </footer>
+
+</body>
+</html>

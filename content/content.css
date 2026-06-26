@@ -1,0 +1,136 @@
+/* Injected accessibility styles for Inclusive Web Assistant */
+
+/* 1. Reading Ruler */
+.iwa-reading-ruler {
+  position: fixed;
+  left: 0;
+  width: 100%;
+  height: 40px;
+  background-color: rgba(251, 191, 36, 0.25) !important; /* Semi-transparent warm amber */
+  border-top: 2px solid #d97706 !important;
+  border-bottom: 2px solid #d97706 !important;
+  pointer-events: none;
+  z-index: 2147483645 !important; /* Max z-index to stay on top */
+  mix-blend-mode: multiply !important;
+  box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
+  display: none;
+}
+
+/* 2. ADHD Focus Mode (Spotlight) */
+.iwa-focus-spotlight {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2147483640 !important;
+  border: 3px solid #f59e0b !important;
+  border-radius: 6px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.75) !important; /* Dims out the rest of the page */
+  transition: all 0.15s ease-out;
+  display: none;
+}
+
+/* 3. Dyslexia Spacing and Typography */
+body.iwa-dyslexia-mode, 
+body.iwa-dyslexia-mode p, 
+body.iwa-dyslexia-mode span, 
+body.iwa-dyslexia-mode li, 
+body.iwa-dyslexia-mode h1, 
+body.iwa-dyslexia-mode h2, 
+body.iwa-dyslexia-mode h3, 
+body.iwa-dyslexia-mode h4, 
+body.iwa-dyslexia-mode h5, 
+body.iwa-dyslexia-mode h6 {
+  font-family: 'Comic Sans MS', 'Comic Sans', 'Arial', sans-serif !important;
+  line-height: 2.0 !important;
+  word-spacing: 0.18em !important;
+  letter-spacing: 0.08em !important;
+}
+
+/* 4. Low Vision Text Scaling */
+body.iwa-large-text-mode, 
+body.iwa-large-text-mode p, 
+body.iwa-large-text-mode span, 
+body.iwa-large-text-mode li,
+body.iwa-large-text-mode a,
+body.iwa-large-text-mode button,
+body.iwa-large-text-mode input {
+  font-size: 1.3em !important;
+}
+
+/* 5. High Contrast */
+body.iwa-high-contrast-mode {
+  background-color: #0f172a !important; /* Dark Slate */
+  color: #f8fafc !important; /* White-ish */
+}
+body.iwa-high-contrast-mode p,
+body.iwa-high-contrast-mode h1,
+body.iwa-high-contrast-mode h2,
+body.iwa-high-contrast-mode h3,
+body.iwa-high-contrast-mode h4,
+body.iwa-high-contrast-mode h5,
+body.iwa-high-contrast-mode h6,
+body.iwa-high-contrast-mode li,
+body.iwa-high-contrast-mode span {
+  color: #f8fafc !important;
+  background-color: transparent !important;
+}
+body.iwa-high-contrast-mode a {
+  color: #fbbf24 !important; /* High contrast gold links */
+  text-decoration: underline !important;
+  font-weight: bold !important;
+}
+body.iwa-high-contrast-mode button,
+body.iwa-high-contrast-mode input,
+body.iwa-high-contrast-mode select,
+body.iwa-high-contrast-mode textarea {
+  background-color: #1e293b !important;
+  color: #f8fafc !important;
+  border: 2px solid #fbbf24 !important;
+}
+
+/* 6. Link & Action Enhancements */
+body.iwa-highlight-actions a,
+body.iwa-highlight-actions button,
+body.iwa-highlight-actions input[type="submit"],
+body.iwa-highlight-actions input[type="button"] {
+  outline: 3px solid #10b981 !important; /* Bright Emerald Outline */
+  outline-offset: 3px !important;
+}
+body.iwa-highlight-actions input,
+body.iwa-highlight-actions textarea,
+body.iwa-highlight-actions select {
+  outline: 3px solid #3b82f6 !important; /* Blue Outline for inputs */
+  outline-offset: 3px !important;
+}
+
+/* 7. Status HUD notification on page */
+.iwa-status-hud {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: rgba(15, 23, 42, 0.95);
+  color: #f8fafc;
+  padding: 12px 20px;
+  border-radius: 12px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 2147483647 !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  animation: iwa-slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes iwa-slide-in {
+  from {
+    transform: translateY(100px) scale(0.9);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
