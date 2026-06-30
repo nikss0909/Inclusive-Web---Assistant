@@ -1,6 +1,6 @@
-// Content script for Inclusive Web Assistant
-// Interacts directly with the webpage DOM
-// Synchronized and tested with background.js JSON action executor.
+// content.js - Content Script for Inclusive Web Assistant
+// Manages on-page accessibility visual layers, text scraper, and action triggers.
+// Also owns and runs the Speech Recognition engine to resolve Manifest V3 permissions.
 
 let rulerElement = null;
 let spotlightElement = null;
@@ -9,16 +9,20 @@ let isRulerActive = false;
 let isSpotlightActive = false;
 let hudTimeout = null;
 
-// Initialize elements
+// Speech Recognition states
+let recognition = null;
+let isRecognitionListening = false;
+let isRecognitionStarting = false;
+let wakeWordEnabledGlobal = false;
+let preferredLang = 'en-US';
+
+// Initialize overlay elements inside DOM
 function createAccessibilityElements() {
-  // Reading Ruler
   if (!rulerElement) {
     rulerElement = document.createElement('div');
     rulerElement.className = 'iwa-reading-ruler';
     document.body.appendChild(rulerElement);
   }
-
-  // ADHD Spotlight
   if (!spotlightElement) {
     spotlightElement = document.createElement('div');
     spotlightElement.className = 'iwa-focus-spotlight';
@@ -26,21 +30,18 @@ function createAccessibilityElements() {
   }
 }
 
-// Ensure elements exist when page finishes loading
 if (document.body) {
   createAccessibilityElements();
 } else {
   document.addEventListener('DOMContentLoaded', createAccessibilityElements);
 }
 
-// Show page HUD notification
+// Show a temporary accessibility HUD notice on the bottom-right page corner
 function showHUD(message, duration = 3000) {
-  // Remove existing HUD
   const existingHUD = document.querySelector('.iwa-status-hud');
   if (existingHUD) {
     existingHUD.remove();
   }
-
   if (hudTimeout) {
     clearTimeout(hudTimeout);
   }
@@ -57,35 +58,30 @@ function showHUD(message, duration = 3000) {
   document.body.appendChild(hud);
 
   hudTimeout = setTimeout(() => {
-    hud.style.animation = 'none';
-    hud.style.transition = 'opacity 0.3s ease';
+    hud.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
     hud.style.opacity = '0';
+    hud.style.transform = 'translateY(20px) scale(0.95)';
     setTimeout(() => hud.remove(), 300);
   }, duration);
 }
 
-// Track mouse position to update the Reading Ruler
 function onMouseMoveRuler(e) {
   if (isRulerActive && rulerElement) {
-    // Keep it centered on the cursor vertically
     rulerElement.style.top = `${e.clientY - 20}px`;
   }
 }
 
-// Track mouse hover to update ADHD Spotlight
 function onMouseOverSpotlight(e) {
   if (!isSpotlightActive || !spotlightElement) return;
 
   const target = e.target;
-  // Focus on content-carrying semantic elements
   const validTags = ['P', 'SPAN', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'A', 'BUTTON', 'INPUT', 'TEXTAREA', 'IMG'];
   
   if (validTags.includes(target.tagName) && target !== spotlightElement && !target.classList.contains('iwa-status-hud')) {
     activeSpotlightTarget = target;
     const rect = target.getBoundingClientRect();
-    
-    // Position spotlight absolute relative to page document
     const padding = 6;
+    
     spotlightElement.style.top = `${rect.top + window.scrollY - padding}px`;
     spotlightElement.style.left = `${rect.left + window.scrollX - padding}px`;
     spotlightElement.style.width = `${rect.width + (padding * 2)}px`;
@@ -94,13 +90,11 @@ function onMouseOverSpotlight(e) {
   }
 }
 
-// Scrape page content and filter readable text
+// Scrape and extract readable page text
 function getPageText() {
-  // Grab main article containers or body
   const container = document.querySelector('article') || document.querySelector('main') || document.body;
   if (!container) return "";
 
-  // Elements to extract text from
   const tags = ['h1', 'h2', 'h3', 'p', 'li'];
   const elements = container.querySelectorAll(tags.join(','));
   
@@ -108,7 +102,7 @@ function getPageText() {
   let textBlocks = [pageTitle];
   
   elements.forEach(el => {
-    // Check if hidden or inside nav/header/footer/sidebar
+    // Exclude header, footer, navigation bar elements
     const parentNav = el.closest('nav, header, footer, aside, .sidebar, #footer, #header, #nav, #menu');
     if (parentNav) return;
     
@@ -118,15 +112,13 @@ function getPageText() {
     }
   });
 
-  // Limit content for performance and prompt size
   return textBlocks.slice(0, 45).join('\n\n');
 }
 
-// Form Assistant: Analyzes page forms and outputs a spoken-friendly description
+// Analyze webpage forms and present spoken description
 function getFormDescription() {
   const forms = document.querySelectorAll('form');
   if (forms.length === 0) {
-    // Check for loose inputs if no form tag is found
     const looseInputs = document.querySelectorAll('input, select, textarea');
     if (looseInputs.length > 0) {
       return describeFormFields("the page forms", looseInputs);
@@ -135,7 +127,6 @@ function getFormDescription() {
   }
 
   let description = `I found ${forms.length} ${forms.length === 1 ? 'form' : 'forms'} on this page.\n\n`;
-
   forms.forEach((form, idx) => {
     const formName = form.getAttribute('name') || form.getAttribute('id') || `Form number ${idx + 1}`;
     const fields = form.querySelectorAll('input, select, textarea');
@@ -152,21 +143,16 @@ function describeFormFields(formName, fields) {
 
   fields.forEach(field => {
     const type = field.getAttribute('type') || field.tagName.toLowerCase();
-    
-    // Skip hidden or submit types
     if (type === 'hidden' || type === 'submit' || type === 'button' || type === 'image') return;
 
-    // Get label info
     let labelText = "";
     if (field.id) {
       const labelEl = document.querySelector(`label[for="${field.id}"]`);
       if (labelEl) labelText = labelEl.innerText.trim();
     }
-    
     if (!labelText && field.closest('label')) {
       labelText = field.closest('label').innerText.trim();
     }
-    
     if (!labelText) {
       labelText = field.getAttribute('placeholder') || field.getAttribute('aria-label') || field.getAttribute('name') || "Unnamed field";
     }
@@ -181,7 +167,6 @@ function describeFormFields(formName, fields) {
   if (fieldIndex === 1) {
     return `This form doesn't seem to have any interactive fields to fill.`;
   }
-
   return desc;
 }
 
@@ -200,11 +185,7 @@ function getFriendlyFieldType(type) {
   }
 }
 
-// Action handlers triggered by commands
-function getSelectedText() {
-  return window.getSelection().toString().trim();
-}
-
+// Scrape page image alt titles
 function getImagesDescription() {
   const images = document.querySelectorAll('img');
   if (images.length === 0) return "No images found on this page.";
@@ -223,6 +204,7 @@ function getImagesDescription() {
   return `I found the following images on this webpage: ${desc}`;
 }
 
+// Locate buttons or links on page and focus
 function findButtonOnPage(term) {
   const cleanTerm = term.toLowerCase().trim();
   const elements = document.querySelectorAll('button, a, input[type="button"], input[type="submit"], [role="button"]');
@@ -247,6 +229,7 @@ function findButtonOnPage(term) {
   return false;
 }
 
+// Auto click matches on page
 function clickElementOnPage(term) {
   const cleanTerm = term.toLowerCase().trim();
   const elements = document.querySelectorAll('button, a, input, select, textarea, [role="button"]');
@@ -288,8 +271,112 @@ function openLinkOnPage(term) {
   return false;
 }
 
+// Speech Recognition API Wrapper inside Content Script
+function startSpeechRecognition(lang, wakeWordEnabled) {
+  wakeWordEnabledGlobal = !!wakeWordEnabled;
+  preferredLang = lang || 'en-US';
+
+  // Guard against double start and InvalidStateError
+  if (isRecognitionListening || isRecognitionStarting) {
+    console.log("Speech recognition is already active or starting in content script.");
+    return;
+  }
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    chrome.runtime.sendMessage({
+      type: 'VOICE_LISTEN_ERROR',
+      error: 'Speech recognition API not supported in this browser context.'
+    });
+    return;
+  }
+
+  isRecognitionStarting = true;
+
+  if (!recognition) {
+    recognition = new SpeechRecognition();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      isRecognitionListening = true;
+      isRecognitionStarting = false;
+      chrome.runtime.sendMessage({ type: 'VOICE_LISTEN_START' });
+    };
+
+    recognition.onresult = (event) => {
+      const transcript = event.results[0]?.[0]?.transcript;
+      if (transcript && transcript.trim().length > 0) {
+        chrome.runtime.sendMessage({
+          type: 'VOICE_LISTEN_RESULT',
+          transcript: transcript.trim()
+        });
+      }
+    };
+
+    recognition.onerror = (event) => {
+      console.warn("Content Script Speech Recognition Error:", event.error);
+      isRecognitionListening = false;
+      isRecognitionStarting = false;
+      chrome.runtime.sendMessage({
+        type: 'VOICE_LISTEN_ERROR',
+        error: event.error
+      });
+    };
+
+    recognition.onend = () => {
+      isRecognitionListening = false;
+      isRecognitionStarting = false;
+      chrome.runtime.sendMessage({ type: 'VOICE_LISTEN_END' });
+
+      // Auto-restart loop if wake word is active
+      if (wakeWordEnabledGlobal) {
+        setTimeout(() => {
+          if (wakeWordEnabledGlobal && !isRecognitionListening && !isRecognitionStarting) {
+            startSpeechRecognition(preferredLang, wakeWordEnabledGlobal);
+          }
+        }, 350);
+      }
+    };
+  }
+
+  recognition.lang = preferredLang;
+  try {
+    recognition.start();
+  } catch (err) {
+    isRecognitionStarting = false;
+    isRecognitionListening = false;
+    console.error("Failed to start SpeechRecognition in content script:", err);
+    chrome.runtime.sendMessage({
+      type: 'VOICE_LISTEN_ERROR',
+      error: err.message
+    });
+  }
+}
+
+function stopSpeechRecognition() {
+  wakeWordEnabledGlobal = false;
+  isRecognitionStarting = false;
+  if (recognition) {
+    try {
+      recognition.stop();
+    } catch (err) {
+      console.error("Error stopping speech recognition in content script:", err);
+    }
+  }
+  isRecognitionListening = false;
+}
+
+// Interactive command map actions
 const commands = {
-  // Scrolling
+  START_RECOGNITION: (data) => {
+    startSpeechRecognition(data.lang, data.wakeWordEnabled);
+    return true;
+  },
+  STOP_RECOGNITION: () => {
+    stopSpeechRecognition();
+    return true;
+  },
   SCROLL_DOWN: () => {
     window.scrollBy({ top: window.innerHeight * 0.6, behavior: 'smooth' });
     showHUD("Scrolling down");
@@ -298,12 +385,11 @@ const commands = {
     window.scrollBy({ top: -window.innerHeight * 0.6, behavior: 'smooth' });
     showHUD("Scrolling up");
   },
-  SCROLL_TOP: () => {
+  GO_TO_TOP: () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
     showHUD("Scrolling to top");
+    return true;
   },
-
-  // Focus Ruler
   TOGGLE_RULER: (data) => {
     createAccessibilityElements();
     isRulerActive = data.state !== undefined ? data.state : !isRulerActive;
@@ -311,148 +397,94 @@ const commands = {
     if (isRulerActive) {
       rulerElement.style.display = 'block';
       window.addEventListener('mousemove', onMouseMoveRuler);
-      showHUD("Reading Ruler enabled");
+      showHUD("Reading Ruler active");
     } else {
       rulerElement.style.display = 'none';
       window.removeEventListener('mousemove', onMouseMoveRuler);
-      showHUD("Reading Ruler disabled");
+      showHUD("Reading Ruler off");
     }
     return isRulerActive;
   },
-
-  // ADHD Spotlight
   TOGGLE_SPOTLIGHT: (data) => {
     createAccessibilityElements();
     isSpotlightActive = data.state !== undefined ? data.state : !isSpotlightActive;
     
     if (isSpotlightActive) {
       window.addEventListener('mouseover', onMouseOverSpotlight);
-      showHUD("Focus Mode (Spotlight) active");
+      showHUD("Focus spotlight active");
     } else {
       spotlightElement.style.display = 'none';
       window.removeEventListener('mouseover', onMouseOverSpotlight);
-      showHUD("Focus Mode disabled");
+      showHUD("Focus spotlight off");
     }
     return isSpotlightActive;
   },
-
-  // Typography/Dyslexia adjustments
   TOGGLE_DYSLEXIA: (data) => {
     const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-dyslexia-mode');
     document.body.classList.toggle('iwa-dyslexia-mode', active);
-    showHUD(active ? "Dyslexia Friendly Layout active" : "Standard text styling restored");
+    showHUD(active ? "OpenDyslexic font active" : "Dyslexia font off");
     return active;
   },
-
-  // Low Vision text size
   TOGGLE_LARGE_TEXT: (data) => {
     const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-large-text-mode');
     document.body.classList.toggle('iwa-large-text-mode', active);
-    showHUD(active ? "Large Text size active" : "Standard text size restored");
+    showHUD(active ? "Large Text active" : "Standard text restored");
     return active;
   },
-
-  // Contrast Mode
   TOGGLE_CONTRAST: (data) => {
     const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-high-contrast-mode');
     document.body.classList.toggle('iwa-high-contrast-mode', active);
-    showHUD(active ? "High Contrast Mode active" : "Standard color contrast restored");
+    showHUD(active ? "High Contrast active" : "Standard contrast restored");
     return active;
   },
-
-  // Highlight Action targets
   TOGGLE_HIGHLIGHTS: (data) => {
     const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-highlight-actions');
     document.body.classList.toggle('iwa-highlight-actions', active);
-    showHUD(active ? "Highlight buttons & links active" : "Standard element highlight restored");
+    showHUD(active ? "Large Buttons active" : "Standard outlines restored");
     return active;
   },
-
-  // Line Spacing Support for Dyslexia profile
   TOGGLE_SPACING: (data) => {
     const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-line-spacing-mode');
     document.body.classList.toggle('iwa-line-spacing-mode', active);
-    showHUD(active ? "Line Spacing increased" : "Standard line spacing restored");
+    showHUD(active ? "Line Spacing active" : "Standard spacing restored");
     return active;
   },
-
-  // Visual flash alerts for Hearing Impaired profile
-  FLASH_SCREEN: () => {
-    const flash = document.createElement('div');
-    flash.style.position = 'fixed';
-    flash.style.top = '0';
-    flash.style.left = '0';
-    flash.style.width = '100vw';
-    flash.style.height = '100vh';
-    flash.style.backgroundColor = 'rgba(239, 68, 68, 0.4)';
-    flash.style.pointerEvents = 'none';
-    flash.style.zIndex = '2147483647';
-    flash.style.transition = 'opacity 0.4s ease';
-    document.body.appendChild(flash);
-    setTimeout(() => {
-      flash.style.opacity = '0';
-      setTimeout(() => flash.remove(), 400);
-    }, 100);
-    return true;
-  },
-
-
-  // Context getters
   GET_PAGE_TEXT: () => {
     return getPageText();
   },
-
   GET_FORM_DESC: () => {
-    showHUD("Analyzing page forms");
+    showHUD("Analyzing form guidance");
     return getFormDescription();
   },
-
   PING: () => {
     return 'PONG';
   },
-
   HIGHLIGHT_TEXT: (data) => {
     highlightTextOnPage(data.text);
     return true;
   },
-
   CLEAR_HIGHLIGHT: () => {
     clearHighlight();
     return true;
   },
-
   DETECT_LANG: () => {
     return detectWebpageLanguage();
   },
-
-  GET_SELECTED_TEXT: () => {
-    return getSelectedText();
-  },
-
   GET_IMAGES_DESC: () => {
     return getImagesDescription();
   },
-
   FIND_BUTTON: (data) => {
     return findButtonOnPage(data.term || "");
   },
-
   CLICK_ELEMENT: (data) => {
     return clickElementOnPage(data.term || "");
   },
-
   OPEN_LINK: (data) => {
     return openLinkOnPage(data.term || "");
-  },
-
-  GO_TO_TOP: () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    showHUD("Scrolling to top");
-    return true;
   }
 };
 
-// Text Highlighting & Scrolling Support
+// Text highlighters for TTS tracking
 let currentHighlightedElement = null;
 let originalBackground = "";
 let originalTransition = "";
@@ -461,7 +493,6 @@ function highlightTextOnPage(text) {
   clearHighlight();
   if (!text) return;
 
-  // Search content-rich elements for matching text snippet
   const elements = document.querySelectorAll('h1, h2, h3, p, li, span');
   let bestMatch = null;
   let maxSimilarity = 0;
@@ -475,7 +506,6 @@ function highlightTextOnPage(text) {
       bestMatch = el;
       break;
     }
-
     if (elText.includes(cleanText) || cleanText.includes(elText)) {
       const sim = Math.min(elText.length, cleanText.length) / Math.max(elText.length, cleanText.length);
       if (sim > maxSimilarity) {
@@ -490,11 +520,8 @@ function highlightTextOnPage(text) {
     originalBackground = bestMatch.style.backgroundColor;
     originalTransition = bestMatch.style.transition;
 
-    bestMatch.style.transition = 'background-color 0.3s ease';
-    // Premium soft highlighting background
-    bestMatch.style.backgroundColor = 'rgba(139, 92, 246, 0.15)'; 
-
-    // Smooth scroll current element to center of screen
+    bestMatch.style.transition = 'background-color 0.25s ease';
+    bestMatch.style.backgroundColor = 'rgba(37, 99, 235, 0.18)'; 
     bestMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 }
@@ -507,11 +534,9 @@ function clearHighlight() {
   }
 }
 
-// Smart language detection
+// Detect page languages
 function detectWebpageLanguage() {
-  let htmlLang = document.documentElement.lang || "";
-  htmlLang = htmlLang.toLowerCase().trim();
-  
+  let htmlLang = (document.documentElement.lang || "").toLowerCase().trim();
   if (htmlLang.startsWith('hi')) return 'Hindi';
   if (htmlLang.startsWith('mr')) return 'Marathi';
   if (htmlLang.startsWith('en')) return 'English';
@@ -524,7 +549,6 @@ function detectWebpageLanguage() {
     if (metaLang.startsWith('en')) return 'English';
   }
   
-  // Script inspection fallback (Devanagari characters check)
   const title = document.title || "";
   if (/[\u0900-\u097F]/.test(title)) {
     return 'Devanagari';
@@ -532,19 +556,18 @@ function detectWebpageLanguage() {
   return 'English';
 }
 
-// Handle messages from the extension popup
+// Clean up duplicate message receivers
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (commands[request.action]) {
     try {
       const result = commands[request.action](request.data || {});
       sendResponse({ success: true, result: result });
     } catch (err) {
-      console.error(`Error executing action ${request.action}:`, err);
+      console.error(`Error executing content action ${request.action}:`, err);
       sendResponse({ success: false, error: err.message });
     }
   } else {
-    sendResponse({ success: false, error: `Action '${request.action}' not recognized in content script` });
+    sendResponse({ success: false, error: `Action '${request.action}' not found in content script` });
   }
   return true;
 });
-

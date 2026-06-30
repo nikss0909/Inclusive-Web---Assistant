@@ -1,4 +1,4 @@
-// voiceManager.js - Separate module to handle voice selection, ElevenLabs TTS API, local TTS fallback, queue management, caching, and highlighting triggers.
+// voiceManager.js - Handles ElevenLabs TTS, offline Chrome TTS fallback, text queues, and page highlights.
 
 const VOICE_CACHE = new Map(); // Simple session-based audio cache
 
@@ -29,10 +29,9 @@ let voiceSpeedPreset = 'normal'; // 'slow', 'normal', 'fast'
 let voiceStyle = 'Friendly';
 let elevenLabsApiKey = '';
 
-// Retrieve numeric rate multiplier from preset
 function getSpeedMultiplier() {
-  if (voiceSpeedPreset === 'slow') return 0.8;
-  if (voiceSpeedPreset === 'fast') return 1.35;
+  if (voiceSpeedPreset === 'slow') return 0.85;
+  if (voiceSpeedPreset === 'fast') return 1.3;
   return 1.0; // normal
 }
 
@@ -48,7 +47,7 @@ function arrayBufferToBase64DataUrl(buffer) {
   return `data:audio/mp3;base64,${base64}`;
 }
 
-// Ensure offscreen document is active for raw audio playback and speech recognition
+// Ensure offscreen document is active for raw audio playback
 async function ensureOffscreenDocumentActive() {
   try {
     const existingContexts = await chrome.runtime.getContexts({});
@@ -59,16 +58,15 @@ async function ensureOffscreenDocumentActive() {
       await chrome.offscreen.createDocument({
         url: 'offscreen/offscreen.html',
         reasons: ['AUDIO_PLAYBACK', 'USER_MEDIA'],
-        justification: 'Play Text-to-Speech audio streams and handle speech recognition'
+        justification: 'Play TTS audio streams and handle speech recognition'
       });
     }
   } catch (e) {
-    // Fallback if getContexts is not supported (create directly and catch if exists)
     try {
       await chrome.offscreen.createDocument({
         url: 'offscreen/offscreen.html',
         reasons: ['AUDIO_PLAYBACK', 'USER_MEDIA'],
-        justification: 'Play Text-to-Speech audio streams and handle speech recognition'
+        justification: 'Play TTS audio streams and handle speech recognition'
       });
     } catch (err) {}
   }
@@ -84,28 +82,31 @@ async function sendToOffscreen(message) {
   }
 }
 
-// Split page text into sentences/paragraphs
+// Segment text into readable blocks (sentences/paragraphs)
 function createQueue(text, langCode, webpageLang, tabId) {
   currentTabId = tabId;
   currentLanguageCode = langCode;
   currentWebpageLanguage = webpageLang;
 
-  // Split by paragraph blocks or sentences
   if (!text) {
     queueItems = [];
     queueIndex = -1;
     return;
   }
 
-  // Segment text into sentences/paragraphs
-  const blocks = text.split(/[।\n]+/).map(b => b.trim()).filter(b => b.length > 5);
+  // Segment by standard delimiters and filter out tiny snippets
+  const blocks = text
+    .split(/[.।!?\n\r]+/)
+    .map(b => b.trim())
+    .filter(b => b.length > 3);
+
   queueItems = blocks;
   queueIndex = 0;
   isVoicePaused = false;
   isVoicePlaying = false;
 }
 
-// Trigger highlights on page for current item
+// Highlight current reading phrase on the page
 function triggerPageHighlight(text) {
   if (currentTabId) {
     try {
@@ -121,7 +122,7 @@ function triggerPageHighlight(text) {
   }
 }
 
-// Clear highlights on page
+// Clear visual highlights on page
 function clearPageHighlight() {
   if (currentTabId) {
     try {
@@ -137,7 +138,7 @@ function clearPageHighlight() {
   }
 }
 
-// Unified broadcast player status to update popup
+// Broadcast reading state to update popup UI
 function broadcastPlayerState(status, messageInfo = "") {
   try {
     chrome.runtime.sendMessage({
@@ -152,7 +153,7 @@ function broadcastPlayerState(status, messageInfo = "") {
   } catch (e) {}
 }
 
-// Process current queue item with primary ElevenLabs TTS or fallback local browser SpeechSynthesis
+// Play current queue item (ElevenLabs or fallback to Local Chrome TTS)
 async function playCurrentQueueItem() {
   if (queueIndex < 0 || queueIndex >= queueItems.length) {
     stopPlayback();
@@ -162,25 +163,22 @@ async function playCurrentQueueItem() {
   const textToRead = queueItems[queueIndex];
   triggerPageHighlight(textToRead);
 
-  // Sync settings values from storage
+  // Sync settings from local storage
   const data = await chrome.storage.local.get(['voice_gender', 'voice_speed_preset', 'voice_style', 'elevenlabs_api_key']);
   voiceGender = data.voice_gender || 'female';
   voiceSpeedPreset = data.voice_speed_preset || 'normal';
   voiceStyle = data.voice_style || 'Friendly';
-  const defaultElevenKey = (typeof ENV !== 'undefined' ? ENV.ELEVENLABS_API_KEY : "") || "";
-  elevenLabsApiKey = defaultElevenKey || data.elevenlabs_api_key || '';
+  elevenLabsApiKey = Config.ELEVENLABS_API_KEY || data.elevenlabs_api_key || '';
 
   // 1. Try ElevenLabs API if key is present
   if (elevenLabsApiKey && elevenLabsApiKey.trim().length > 0) {
-    broadcastPlayerState('speaking', 'Preparing Human Voice...');
+    broadcastPlayerState('speaking', 'Preparing Speech...');
     
-    // Create unique cache key
     const voiceId = ELEVENLABS_VOICE_IDS[voiceGender];
     const cacheKey = `${voiceId}_${voiceStyle}_${textToRead}`;
 
     if (VOICE_CACHE.has(cacheKey)) {
-      const cachedDataUrl = VOICE_CACHE.get(cacheKey);
-      playAudioDataUrl(cachedDataUrl);
+      playAudioDataUrl(VOICE_CACHE.get(cacheKey));
       return;
     }
 
@@ -205,20 +203,17 @@ async function playCurrentQueueItem() {
         VOICE_CACHE.set(cacheKey, dataUrl);
         playAudioDataUrl(dataUrl);
         return;
-      } else {
-        // Log status locally and trigger fallback
-        console.log("ElevenLabs API failed, using fallback SpeechSynthesis.");
       }
     } catch (e) {
-      console.log("ElevenLabs request connection failed, using fallback SpeechSynthesis.");
+      console.warn("ElevenLabs TTS failed; falling back to offline Chrome TTS synthesis.", e.message);
     }
   }
 
-  // 2. Fallback to browser SpeechSynthesis
+  // 2. Offline Fallback using chrome.tts
   playFallbackLocalTTS(textToRead);
 }
 
-// Plays Base64 data URLs via offscreen document
+// Play Base64 audio URLs via the offscreen helper
 async function playAudioDataUrl(dataUrl) {
   isVoicePlaying = true;
   isVoicePaused = false;
@@ -233,36 +228,29 @@ async function playAudioDataUrl(dataUrl) {
   broadcastPlayerState('speaking', 'Reading...');
 }
 
-// Fallback to browser local SpeechSynthesis
+// Fallback to chrome.tts API
 function playFallbackLocalTTS(text) {
   isVoicePlaying = true;
   isVoicePaused = false;
 
   chrome.tts.stop();
-  
-  // Choose best local voice based on language preference
-  let targetLang = currentLanguageCode;
-  
-  broadcastPlayerState('speaking', 'Switching to Offline Voice');
+  broadcastPlayerState('speaking', 'Offline Reading...');
 
   const speedMultiplier = getSpeedMultiplier();
 
   chrome.tts.speak(text, {
-    lang: targetLang,
+    lang: currentLanguageCode,
     rate: speedMultiplier,
     onEvent: (event) => {
       if (event.type === 'end') {
         if (isVoicePlaying && !isVoicePaused) {
           advanceNextQueue();
         }
-      } else if (event.type === 'error' || event.type === 'interrupted') {
-        // Quietly ignore local SpeechSynthesis errors
       }
     }
   });
 }
 
-// Controls playback
 function pausePlayback() {
   isVoicePaused = true;
   if (elevenLabsApiKey && elevenLabsApiKey.trim().length > 0) {
@@ -270,7 +258,7 @@ function pausePlayback() {
   } else {
     chrome.tts.pause();
   }
-  broadcastPlayerState('paused', 'Pause');
+  broadcastPlayerState('paused', 'Paused');
 }
 
 function resumePlayback() {
@@ -280,7 +268,7 @@ function resumePlayback() {
   } else {
     chrome.tts.resume();
   }
-  broadcastPlayerState('speaking', 'Resume');
+  broadcastPlayerState('speaking', 'Reading...');
 }
 
 function stopPlayback() {
@@ -308,7 +296,6 @@ function retreatPrevQueue() {
     queueIndex--;
     playCurrentQueueItem();
   } else {
-    // Restart current block
     playCurrentQueueItem();
   }
 }
