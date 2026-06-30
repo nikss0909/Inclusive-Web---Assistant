@@ -1,5 +1,6 @@
 // Content script for Inclusive Web Assistant
 // Interacts directly with the webpage DOM
+// Synchronized and tested with background.js JSON action executor.
 
 let rulerElement = null;
 let spotlightElement = null;
@@ -200,6 +201,93 @@ function getFriendlyFieldType(type) {
 }
 
 // Action handlers triggered by commands
+function getSelectedText() {
+  return window.getSelection().toString().trim();
+}
+
+function getImagesDescription() {
+  const images = document.querySelectorAll('img');
+  if (images.length === 0) return "No images found on this page.";
+  let desc = "";
+  let count = 0;
+  images.forEach((img) => {
+    if (img.width < 35 && img.height < 35) return;
+    const alt = img.getAttribute('alt')?.trim();
+    const title = img.getAttribute('title')?.trim();
+    if (!alt && !title) return;
+    count++;
+    if (count > 5) return;
+    desc += `Image ${count}: "${alt || title}". `;
+  });
+  if (count === 0) return "All images on the page are marked as decorative.";
+  return `I found the following images on this webpage: ${desc}`;
+}
+
+function findButtonOnPage(term) {
+  const cleanTerm = term.toLowerCase().trim();
+  const elements = document.querySelectorAll('button, a, input[type="button"], input[type="submit"], [role="button"]');
+  let best = null;
+  for (const el of elements) {
+    const text = el.innerText?.trim().toLowerCase() || el.value?.trim().toLowerCase() || el.getAttribute('aria-label')?.trim().toLowerCase() || "";
+    if (text.includes(cleanTerm)) {
+      best = el;
+      break;
+    }
+  }
+  if (best) {
+    best.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    best.focus();
+    const origOutline = best.style.outline;
+    best.style.outline = '4px solid #EF4444';
+    setTimeout(() => { best.style.outline = origOutline; }, 3500);
+    showHUD(`Found button: ${best.innerText || cleanTerm}`);
+    return true;
+  }
+  showHUD(`Could not find button matching: ${term}`);
+  return false;
+}
+
+function clickElementOnPage(term) {
+  const cleanTerm = term.toLowerCase().trim();
+  const elements = document.querySelectorAll('button, a, input, select, textarea, [role="button"]');
+  let best = null;
+  for (const el of elements) {
+    const text = el.innerText?.trim().toLowerCase() || el.value?.trim().toLowerCase() || el.getAttribute('aria-label')?.trim().toLowerCase() || el.id?.trim().toLowerCase() || "";
+    if (text.includes(cleanTerm)) {
+      best = el;
+      break;
+    }
+  }
+  if (best) {
+    best.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    best.click();
+    showHUD(`Clicked: ${best.innerText || cleanTerm}`);
+    return true;
+  }
+  showHUD(`Could not find element: ${term}`);
+  return false;
+}
+
+function openLinkOnPage(term) {
+  const cleanTerm = term.toLowerCase().trim();
+  const links = document.querySelectorAll('a');
+  let best = null;
+  for (const link of links) {
+    const text = link.innerText?.trim().toLowerCase() || link.getAttribute('aria-label')?.trim().toLowerCase() || "";
+    if (text.includes(cleanTerm)) {
+      best = link;
+      break;
+    }
+  }
+  if (best && best.href) {
+    window.location.href = best.href;
+    showHUD(`Opening link: ${best.innerText || cleanTerm}`);
+    return true;
+  }
+  showHUD(`Could not find link matching: ${term}`);
+  return false;
+}
+
 const commands = {
   // Scrolling
   SCROLL_DOWN: () => {
@@ -280,6 +368,35 @@ const commands = {
     return active;
   },
 
+  // Line Spacing Support for Dyslexia profile
+  TOGGLE_SPACING: (data) => {
+    const active = data.state !== undefined ? data.state : !document.body.classList.contains('iwa-line-spacing-mode');
+    document.body.classList.toggle('iwa-line-spacing-mode', active);
+    showHUD(active ? "Line Spacing increased" : "Standard line spacing restored");
+    return active;
+  },
+
+  // Visual flash alerts for Hearing Impaired profile
+  FLASH_SCREEN: () => {
+    const flash = document.createElement('div');
+    flash.style.position = 'fixed';
+    flash.style.top = '0';
+    flash.style.left = '0';
+    flash.style.width = '100vw';
+    flash.style.height = '100vh';
+    flash.style.backgroundColor = 'rgba(239, 68, 68, 0.4)';
+    flash.style.pointerEvents = 'none';
+    flash.style.zIndex = '2147483647';
+    flash.style.transition = 'opacity 0.4s ease';
+    document.body.appendChild(flash);
+    setTimeout(() => {
+      flash.style.opacity = '0';
+      setTimeout(() => flash.remove(), 400);
+    }, 100);
+    return true;
+  },
+
+
   // Context getters
   GET_PAGE_TEXT: () => {
     return getPageText();
@@ -288,8 +405,132 @@ const commands = {
   GET_FORM_DESC: () => {
     showHUD("Analyzing page forms");
     return getFormDescription();
+  },
+
+  PING: () => {
+    return 'PONG';
+  },
+
+  HIGHLIGHT_TEXT: (data) => {
+    highlightTextOnPage(data.text);
+    return true;
+  },
+
+  CLEAR_HIGHLIGHT: () => {
+    clearHighlight();
+    return true;
+  },
+
+  DETECT_LANG: () => {
+    return detectWebpageLanguage();
+  },
+
+  GET_SELECTED_TEXT: () => {
+    return getSelectedText();
+  },
+
+  GET_IMAGES_DESC: () => {
+    return getImagesDescription();
+  },
+
+  FIND_BUTTON: (data) => {
+    return findButtonOnPage(data.term || "");
+  },
+
+  CLICK_ELEMENT: (data) => {
+    return clickElementOnPage(data.term || "");
+  },
+
+  OPEN_LINK: (data) => {
+    return openLinkOnPage(data.term || "");
+  },
+
+  GO_TO_TOP: () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showHUD("Scrolling to top");
+    return true;
   }
 };
+
+// Text Highlighting & Scrolling Support
+let currentHighlightedElement = null;
+let originalBackground = "";
+let originalTransition = "";
+
+function highlightTextOnPage(text) {
+  clearHighlight();
+  if (!text) return;
+
+  // Search content-rich elements for matching text snippet
+  const elements = document.querySelectorAll('h1, h2, h3, p, li, span');
+  let bestMatch = null;
+  let maxSimilarity = 0;
+  const cleanText = text.trim().toLowerCase();
+
+  for (const el of elements) {
+    const elText = el.innerText.trim().toLowerCase();
+    if (!elText || elText.length < 5) continue;
+
+    if (elText === cleanText) {
+      bestMatch = el;
+      break;
+    }
+
+    if (elText.includes(cleanText) || cleanText.includes(elText)) {
+      const sim = Math.min(elText.length, cleanText.length) / Math.max(elText.length, cleanText.length);
+      if (sim > maxSimilarity) {
+        maxSimilarity = sim;
+        bestMatch = el;
+      }
+    }
+  }
+
+  if (bestMatch) {
+    currentHighlightedElement = bestMatch;
+    originalBackground = bestMatch.style.backgroundColor;
+    originalTransition = bestMatch.style.transition;
+
+    bestMatch.style.transition = 'background-color 0.3s ease';
+    // Premium soft highlighting background
+    bestMatch.style.backgroundColor = 'rgba(139, 92, 246, 0.15)'; 
+
+    // Smooth scroll current element to center of screen
+    bestMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+function clearHighlight() {
+  if (currentHighlightedElement) {
+    currentHighlightedElement.style.backgroundColor = originalBackground;
+    currentHighlightedElement.style.transition = originalTransition;
+    currentHighlightedElement = null;
+  }
+}
+
+// Smart language detection
+function detectWebpageLanguage() {
+  let htmlLang = document.documentElement.lang || "";
+  htmlLang = htmlLang.toLowerCase().trim();
+  
+  if (htmlLang.startsWith('hi')) return 'Hindi';
+  if (htmlLang.startsWith('mr')) return 'Marathi';
+  if (htmlLang.startsWith('en')) return 'English';
+  
+  const contentLangMeta = document.querySelector('meta[http-equiv="content-language"]') || document.querySelector('meta[name="language"]');
+  if (contentLangMeta) {
+    const metaLang = (contentLangMeta.getAttribute('content') || contentLangMeta.getAttribute('value') || "").toLowerCase().trim();
+    if (metaLang.startsWith('hi')) return 'Hindi';
+    if (metaLang.startsWith('mr')) return 'Marathi';
+    if (metaLang.startsWith('en')) return 'English';
+  }
+  
+  // Script inspection fallback (Devanagari characters check)
+  const title = document.title || "";
+  if (/[\u0900-\u097F]/.test(title)) {
+    return 'Devanagari';
+  }
+  return 'English';
+}
 
 // Handle messages from the extension popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -306,3 +547,4 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   return true;
 });
+

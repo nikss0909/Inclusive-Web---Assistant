@@ -6,7 +6,10 @@
   "permissions": [
     "activeTab",
     "storage",
-    "tts"
+    "tts",
+    "scripting",
+    "offscreen",
+    "audioCapture"
   ],
   "host_permissions": [
     "http://*/*",

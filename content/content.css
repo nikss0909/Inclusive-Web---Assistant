@@ -134,3 +134,15 @@ body.iwa-highlight-actions select {
     opacity: 1;
   }
 }
+
+/* 8. Line Spacing Mode */
+body.iwa-line-spacing-mode, 
+body.iwa-line-spacing-mode p, 
+body.iwa-line-spacing-mode span, 
+body.iwa-line-spacing-mode li,
+body.iwa-line-spacing-mode h1,
+body.iwa-line-spacing-mode h2,
+body.iwa-line-spacing-mode h3 {
+  line-height: 2.5 !important;
+}
+
